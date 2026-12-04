@@ -26,6 +26,8 @@ import {
   SAVE_CHANGES_ERROR,
 } from '../../../utils/validations';
 import { pickProfileImage } from '../../../utils/pickMedia';
+import { performLogout } from '../../../services/authSession';
+import { showSuccessMsg } from '../../../utils/flashMessage';
 
 const Settings = () => {
   const navigation = useNavigation();
@@ -189,10 +191,13 @@ const Settings = () => {
           newPassword,
           confirmPassword,
         }).unwrap();
-        bottomSheetRef?.current?.expand();
         setConfirmPassword('');
         setCurrentPassword('');
         setNewPassword('');
+        showSuccessMsg('Password changed. Please sign in again.');
+        // Require a fresh login with the new password.
+        performLogout();
+        return;
       }
     } catch (error: unknown) {
       const detail = getApiErrorMessage(error, SAVE_CHANGES_ERROR);

@@ -1,5 +1,5 @@
-import React, { ReactNode, Ref } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { ReactNode, Ref, useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Theme } from '../../common/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -14,20 +14,66 @@ type Props = {
   scrollRef?: Ref<KeyboardAwareScrollView>;
 };
 
+const LOGO_HEIGHT = 120;
+
 /**
- * Auth screens keep the logo above a card. The title stays pinned in the card
- * so keyboard scrolling cannot slide it under the branding.
+ * Auth screens keep the logo above a card. Logo collapses smoothly when the
+ * keyboard opens (no sudden unmount jump). Title stays pinned above the scroll.
  */
 const AuthFormCard = ({ title, subtitle, children, scrollRef }: Props) => {
   const { colors, fonts, spacing } = useTheme();
   const styles = useStyles(colors, fonts, spacing);
   const { isOpen: keyboardOpen } = useKeyboard();
+  const logoAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    Animated.timing(logoAnim, {
+      toValue: keyboardOpen ? 0 : 1,
+      duration: keyboardOpen ? 180 : 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [keyboardOpen, logoAnim]);
+
+  const logoHeight = logoAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, LOGO_HEIGHT],
+  });
+  const logoOpacity = logoAnim;
+  const logoMarginBottom = logoAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 8],
+  });
+  const cardMarginTop = logoAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [8, 24],
+  });
 
   return (
     <ScreenSafeArea style={{ backgroundColor: colors.primary }}>
-      <View style={[styles.screen, keyboardOpen && styles.screenKeyboard]}>
-        {keyboardOpen ? null : <LogoView />}
-        <View style={[styles.card, keyboardOpen && styles.cardKeyboard]}>
+      <View style={styles.screen}>
+        <Animated.View
+          style={{
+            height: logoHeight,
+            opacity: logoOpacity,
+            marginBottom: logoMarginBottom,
+            overflow: 'hidden',
+          }}
+          pointerEvents={keyboardOpen ? 'none' : 'auto'}
+        >
+          <LogoView />
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.card,
+            {
+              marginTop: cardMarginTop,
+              borderTopLeftRadius: keyboardOpen ? 24 : 40,
+              borderTopRightRadius: keyboardOpen ? 24 : 40,
+            },
+          ]}
+        >
           <Text style={styles.title}>{title}</Text>
           {subtitle ? <View style={styles.subtitle}>{subtitle}</View> : null}
           <KeyboardAwareScrollView
@@ -38,15 +84,15 @@ const AuthFormCard = ({ title, subtitle, children, scrollRef }: Props) => {
             keyboardShouldPersistTaps="handled"
             enableOnAndroid
             enableAutomaticScroll
-            extraScrollHeight={32}
-            extraHeight={24}
+            extraScrollHeight={48}
+            extraHeight={36}
             keyboardOpeningTime={0}
             enableResetScrollToCoords={false}
             nestedScrollEnabled
           >
             {children}
           </KeyboardAwareScrollView>
-        </View>
+        </Animated.View>
       </View>
     </ScreenSafeArea>
   );
@@ -62,24 +108,13 @@ const useStyles = (
   StyleSheet.create({
     screen: {
       flex: 1,
-      paddingTop: 24,
-    },
-    screenKeyboard: {
-      paddingTop: 4,
+      paddingTop: 16,
     },
     card: {
       backgroundColor: colors.card,
-      borderTopLeftRadius: 40,
-      borderTopRightRadius: 40,
-      marginTop: 24,
       flex: 1,
       overflow: 'hidden',
       paddingTop: 20,
-    },
-    cardKeyboard: {
-      marginTop: 8,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
     },
     title: {
       fontSize: 24,
@@ -98,7 +133,7 @@ const useStyles = (
     },
     scrollContent: {
       paddingHorizontal: spacing.padding,
-      paddingBottom: 40,
+      paddingBottom: 48,
       flexGrow: 1,
     },
   });

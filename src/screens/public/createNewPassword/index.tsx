@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { Alert, View } from 'react-native';
 import { useFormik } from 'formik';
 
 import icons from '../../../assets/icons/icons';
-import { Theme } from '../../../common/theme';
 import PrimaryButton from '../../../components/buttons/PrimaryButton';
 import PrimaryInput from '../../../components/inputs/PrimaryInput';
 import AppText from '../../../components/Text/AppText';
-import LogoView from '../../../components/views/LogoView';
-import ScreenSafeArea from '../../../components/layout/ScreenSafeArea';
+import AuthFormCard from '../../../components/layout/AuthFormCard';
 import { useTheme } from '../../../hooks/useTheme';
 import { CreateNewPasswordProps, RouteName } from '../../../navigation/types';
 import { useResetPasswordMutation } from '../../../features/auth/authApiSlice';
@@ -22,8 +19,7 @@ import {
 
 const CreateNewPassword = ({ navigation, route }: CreateNewPasswordProps) => {
   const { phoneNumber } = route.params;
-  const { colors, fonts, spacing } = useTheme();
-  const styles = useStyles(colors, fonts, spacing);
+  const { colors } = useTheme();
   const [resetPassword, { isLoading }] = useResetPasswordMutation();
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
@@ -58,7 +54,10 @@ const CreateNewPassword = ({ navigation, route }: CreateNewPasswordProps) => {
       } catch (error: unknown) {
         formik.setFieldError(
           'confirmPassword',
-          getApiErrorMessage(error, 'Failed to reset password. Please try again.'),
+          getApiErrorMessage(
+            error,
+            'Failed to reset password. Please try again.',
+          ),
         );
       }
     },
@@ -80,112 +79,74 @@ const CreateNewPassword = ({ navigation, route }: CreateNewPasswordProps) => {
   };
 
   return (
-    <ScreenSafeArea style={{ backgroundColor: colors.primary }}>
-      <View style={{ paddingTop: 60, flex: 1 }}>
-        <LogoView />
-
-        <KeyboardAwareScrollView
-          style={styles.bottomView}
-          contentContainerStyle={{ paddingBottom: 72, flexGrow: 1 }}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          enableOnAndroid
-          enableAutomaticScroll
-          extraScrollHeight={Platform.OS === 'android' ? 100 : 40}
-          extraHeight={Platform.OS === 'android' ? 140 : 60}
-          keyboardOpeningTime={0}
-          enableResetScrollToCoords={false}
+    <AuthFormCard
+      title="Set New Password"
+      subtitle={
+        <AppText variant="body" style={{ textAlign: 'center' }}>
+          Your new password must be different from{'\n'}previously used ones.
+        </AppText>
+      }
+    >
+      <PrimaryInput
+        leftImageSource={icons.lock}
+        placeholder="New Password"
+        required
+        rightImageSource={icons.eye}
+        secureTextEntry
+        value={formik.values.password}
+        onChangeText={formik.handleChange('password')}
+        onBlur={formik.handleBlur('password')}
+        error={showError('password')}
+      />
+      {!showError('password') ? (
+        <AppText
+          size={12}
+          color={colors.caption}
+          style={{ marginLeft: 4, marginBottom: 8 }}
         >
-          <Text style={styles.title}>Set New Password</Text>
+          {PASSWORD_REQUIREMENTS_MSG}
+        </AppText>
+      ) : null}
 
+      <PrimaryInput
+        leftImageSource={icons.lock}
+        placeholder="Confirm New Password"
+        required
+        rightImageSource={icons.eye}
+        secureTextEntry
+        wrapperStyle={{ marginTop: 8 }}
+        value={formik.values.confirmPassword}
+        onChangeText={formik.handleChange('confirmPassword')}
+        onBlur={formik.handleBlur('confirmPassword')}
+        error={showError('confirmPassword')}
+      />
+
+      <View style={{ marginTop: 24 }}>
+        <PrimaryButton
+          onPress={handleReset}
+          title="Reset Password"
+          loading={isLoading}
+          disabled={isLoading}
+        />
+
+        <AppText
+          variant="body"
+          style={{ alignSelf: 'center', marginTop: 24 }}
+        >
+          Back to
           <AppText
-            variant="body"
-            style={{ textAlign: 'center', marginBottom: 25 }}
+            onPress={() => navigation.navigate(RouteName.Login)}
+            variant="heading"
+            style={{ fontSize: 14 }}
+            color={colors.primary}
           >
-            Your new password must be different from{'\n'}previously used ones.
+            {' '}
+            Sign In
           </AppText>
-
-          <PrimaryInput
-            leftImageSource={icons.lock}
-            placeholder="New Password"
-            required
-            rightImageSource={icons.eye}
-            secureTextEntry
-            value={formik.values.password}
-            onChangeText={formik.handleChange('password')}
-            onBlur={formik.handleBlur('password')}
-            error={showError('password')}
-          />
-          {!showError('password') ? (
-            <AppText size={12} color={colors.caption} style={{ marginLeft: 4, marginBottom: 8 }}>
-              {PASSWORD_REQUIREMENTS_MSG}
-            </AppText>
-          ) : null}
-
-          <PrimaryInput
-            leftImageSource={icons.lock}
-            placeholder="Confirm New Password"
-            required
-            rightImageSource={icons.eye}
-            secureTextEntry
-            containerStyle={{ marginTop: 8 }}
-            value={formik.values.confirmPassword}
-            onChangeText={formik.handleChange('confirmPassword')}
-            onBlur={formik.handleBlur('confirmPassword')}
-            error={showError('confirmPassword')}
-          />
-
-          <View style={{ marginTop: 24 }}>
-            <PrimaryButton
-              onPress={handleReset}
-              title="Reset Password"
-              loading={isLoading}
-              disabled={isLoading}
-            />
-
-            <AppText
-              variant="body"
-              style={{ alignSelf: 'center', marginTop: 24 }}
-            >
-              Back to
-              <AppText
-                onPress={() => navigation.navigate(RouteName.Login)}
-                variant="heading"
-                style={{ fontSize: 14 }}
-                color={colors.primary}
-              >
-                {' '}
-                Sign In
-              </AppText>
-            </AppText>
-          </View>
-        </KeyboardAwareScrollView>
+        </AppText>
       </View>
-    </ScreenSafeArea>
+    </AuthFormCard>
   );
 };
 
 export default CreateNewPassword;
-
-const useStyles = (
-  colors: Theme['colors'],
-  fonts: Theme['fonts'],
-  spacing: Theme['spacing'],
-) =>
-  StyleSheet.create({
-    bottomView: {
-      backgroundColor: colors.card,
-      padding: spacing.padding,
-      borderTopEndRadius: 50,
-      borderTopStartRadius: 50,
-      marginTop: 40,
-      flex: 1,
-    },
-    title: {
-      fontSize: 24,
-      textAlign: 'center',
-      color: colors.text,
-      ...fonts.semiBold,
-      marginBottom: 16,
-    },
-  });

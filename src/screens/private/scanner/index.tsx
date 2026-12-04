@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Platform,
@@ -44,6 +45,29 @@ import {
   showDailyScanLimitAlert,
   showSubscriptionRequiredAlert,
 } from '../../../utils/subscriptionAlerts';
+import { requestCameraPermission } from '../../../services/permission';
+
+/** Let Alert / ActionSheet fully dismiss before presenting the camera (iOS). */
+function afterModalDismiss(fn: () => void) {
+  setTimeout(fn, Platform.OS === 'ios' ? 450 : 100);
+}
+
+function toFileUri(path?: string | null): string | null {
+  if (!path) {
+    return null;
+  }
+  if (path.startsWith('file://') || path.startsWith('content://')) {
+    return path;
+  }
+  if (path.startsWith('/')) {
+    return `file://${path}`;
+  }
+  return path;
+}
+
+function isPickerCancelled(error: unknown): boolean {
+  return (error as { code?: string })?.code === 'E_PICKER_CANCELLED';
+}
 
 const Scanner = () => {
   const { colors, spacing } = useTheme();
@@ -58,7 +82,6 @@ const Scanner = () => {
   const [isRecordingView, setIsRecordingView] = useState(false);
   const [isVoiceCreated, setIsVoiceCreated] = useState(false);
   const [isStartAudioRecording, setIsStartAudioRecording] = useState(false);
-  const [isStartVideoRecording, setIsStartVideoRecording] = useState(false);
   const [isAnalyzingMedia, setIsAnalyzingMedia] = useState(false);
   const [petImage, setPetImage] = useState<string | null>(null);
   const [audioPath, setAudioPath] = useState<string | null>(null);
@@ -69,6 +92,8 @@ const Scanner = () => {
   const [scanResult, setScanResult] = useState<CreateScanRes>(
     {} as CreateScanRes,
   );
+  /** Last scan media so Retake can reopen the same capture path. */
+  const lastMediaTypeRef = useRef<'audio' | 'image' | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -84,12 +109,13 @@ const Scanner = () => {
     setAudioPath(null);
     setScanResult({} as CreateScanRes);
     setIsStartAudioRecording(false);
-    setIsStartVideoRecording(false);
+    lastMediaTypeRef.current = null;
     // Keep selected pet and go to History so user doesn't land on an empty pet list
     (navigation as any).navigate('History');
   };
 
   const resetScanForRetake = () => {
+    const media = lastMediaTypeRef.current;
     setIsVoiceCreated(false);
     setIsRecordingView(true);
     setPetImage(null);
@@ -97,8 +123,21 @@ const Scanner = () => {
     setScanResult({} as CreateScanRes);
     setIsAnalyzingMedia(false);
     setIsStartAudioRecording(false);
-    setIsStartVideoRecording(false);
     bottomSheetRef.current?.close();
+
+    // Photo scans: open Take Photo / Add Photo right away (not the cards screen only)
+    if (media === 'image') {
+      afterModalDismiss(() => {
+        handleSelectCameraOption();
+      });
+      return;
+    }
+    // Audio scans: jump back into the recorder
+    if (media === 'audio') {
+      afterModalDismiss(() => {
+        setIsStartAudioRecording(true);
+      });
+    }
   };
 
   const getScanErrorDetail = (error: unknown): string => {
@@ -116,6 +155,9 @@ const Scanner = () => {
   ) => {
     try {
       console.log('⬆️ Uploading scan:', fileUri, mediaType, mime);
+      if (mediaType === 'audio' || mediaType === 'image') {
+        lastMediaTypeRef.current = mediaType;
+      }
       setIsAnalyzingMedia(true);
       bottomSheetRef.current?.expand();
 
@@ -182,8 +224,13 @@ const Scanner = () => {
       if (error?.status === 422) {
         Alert.alert(
           'No pet detected',
-          `${getScanErrorDetail(error)}\n\nTips: center your pet in frame, use good lighting, keep the clip short, and reduce background noise for audio.`,
-          [{ text: 'Retake', onPress: resetScanForRetake }],
+          `${getScanErrorDetail(error)}\n\nTips: center your pet in frame, use good lighting, and try again.`,
+          [
+            {
+              text: 'Retake',
+              onPress: () => afterModalDismiss(() => resetScanForRetake()),
+            },
+          ],
         );
         return;
       }
@@ -227,71 +274,136 @@ const Scanner = () => {
     setIsRecordingView(false);
     setPetImage(null);
     setIsStartAudioRecording(false);
-    setIsStartVideoRecording(false);
     setIsVoiceCreated(false);
     bottomSheetRef.current?.close();
   };
 
-  const handleStartVideoRecording = async () => {
+  const uploadPickedImage = async (image: {
+    path?: string;
+    mime?: string;
+    filename?: string;
+  }) => {
+    const path = toFileUri(image.path);
+    if (!path) {
+      Alert.alert('Photo Error', 'Could not access the selected photo.');
+      return;
+    }
+    console.log('📸 Image ready:', path);
+    setPetImage(path);
+    await handleUploadScan(
+      path,
+      'image',
+      image.mime || 'image/jpeg',
+      image.filename || `pet_image_${Date.now()}.jpg`,
+    );
+  };
+
+  const pickPhotoFromLibrary = async () => {
     try {
-      const video = await ImagePicker.openCamera({
-        mediaType: 'video',
-        compressVideoPreset:
-          Platform.OS === 'android' ? 'LowQuality' : 'MediumQuality',
+      const image = await ImagePicker.openPicker({
+        width: 1200,
+        height: 1200,
+        cropping: true,
+        mediaType: 'photo',
+        compressImageQuality: 0.85,
+        forceJpg: Platform.OS === 'ios',
       });
-      const path = video.path || (video as { sourceURL?: string }).sourceURL;
-      if (!path) {
-        Alert.alert('Video Error', 'Could not access the recorded video file.');
-        return;
-      }
-      console.log('🎥 Video recorded:', path, video.mime, video.size);
-      await handleUploadScan(
-        path,
-        'video',
-        video.mime || 'video/mp4',
-        video.filename || `pet_video_${Date.now()}.mp4`,
-      );
+      await uploadPickedImage(image);
     } catch (error: any) {
-      if (error?.code === 'E_PICKER_CANCELLED') {
+      if (isPickerCancelled(error)) {
         return;
       }
-      console.log('❌ Video error:', error);
+      console.log('❌ Photo library error:', error);
       Alert.alert(
-        'Video Error',
-        'Unable to record video. Please try again or use a shorter clip.',
+        'Photo Error',
+        Platform.OS === 'ios'
+          ? 'Could not open Photos. Check Settings → AIPetMood → Photos, then try again.'
+          : 'Could not open the photo gallery. Please try again.',
       );
     }
   };
 
-  const handleTakePicture = async () => {
+  const takePictureWithCamera = async () => {
+    const camOk = await requestCameraPermission();
+    if (!camOk) {
+      Alert.alert(
+        'Camera permission needed',
+        'Allow camera access in Settings to take a pet photo.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Add Photo',
+            onPress: () => afterModalDismiss(() => void pickPhotoFromLibrary()),
+          },
+        ],
+      );
+      return;
+    }
     try {
       const image = await ImagePicker.openCamera({
-        width: 800,
-        height: 800,
+        width: 1200,
+        height: 1200,
         cropping: true,
         mediaType: 'photo',
+        compressImageQuality: 0.85,
+        useFrontCamera: false,
       });
-      console.log('📸 Image captured:', image.path);
-      setPetImage(image.path);
-      await handleUploadScan(
-        image.path,
-        'image',
-        image.mime || 'image/jpeg',
-        image.filename || `pet_image_${Date.now()}.jpg`,
+      await uploadPickedImage(image);
+    } catch (error: any) {
+      if (isPickerCancelled(error)) {
+        return;
+      }
+      console.log('❌ Image camera error:', error);
+      // Common on iOS Simulator — no real camera hardware
+      Alert.alert(
+        'Camera unavailable',
+        Platform.OS === 'ios'
+          ? 'The iOS Simulator has no camera. Use Add Photo, or test Take Photo on a real iPhone.'
+          : 'Unable to open the camera. You can choose a photo from your library instead.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Add Photo',
+            onPress: () => afterModalDismiss(() => void pickPhotoFromLibrary()),
+          },
+        ],
       );
-    } catch (error) {
-      console.log('❌ Image error:', error);
     }
   };
 
   const handleSelectCameraOption = () => {
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: 'Pet Face Photo',
+          message: 'Take a new photo or add one from your library.',
+          options: ['Cancel', 'Take Photo', 'Add Photo'],
+          cancelButtonIndex: 0,
+        },
+        buttonIndex => {
+          if (buttonIndex === 1) {
+            afterModalDismiss(() => void takePictureWithCamera());
+          } else if (buttonIndex === 2) {
+            afterModalDismiss(() => void pickPhotoFromLibrary());
+          }
+        },
+      );
+      return;
+    }
+
     Alert.alert(
-      'Choose Option',
-      'Would you like to record a video or take a picture?',
+      'Pet Face Photo',
+      'Take a new photo or add one from your library.',
       [
-        { text: 'Record Video', onPress: handleStartVideoRecording },
-        { text: 'Take Picture', onPress: handleTakePicture },
         { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Take Photo',
+          onPress: () => afterModalDismiss(() => void takePictureWithCamera()),
+        },
+        {
+          text: 'Add Photo',
+          onPress: () => afterModalDismiss(() => void pickPhotoFromLibrary()),
+        },
       ],
     );
   };
@@ -308,20 +420,16 @@ const Scanner = () => {
           )}
           <AppText variant="subheading">
             {isRecordingView
-              ? `Record ${
-                  isStartAudioRecording
-                    ? 'Audio'
-                    : isStartVideoRecording
-                    ? 'Video'
-                    : 'Your Pet'
-                }`
+              ? isStartAudioRecording
+                ? 'Record Audio'
+                : 'Record Your Pet'
               : `Emotion ${isVoiceCreated ? 'Result' : 'Detection'}`}
           </AppText>
         </View>
 
         <View style={{ flex: 1 }}>
           {isRecordingView &&
-            (isStartAudioRecording || isStartVideoRecording ? (
+            (isStartAudioRecording ? (
               <RecordingProgressView
                 style={{ flex: 1 }}
                 onStartRecord={() => setIsStartAudioRecording(true)}

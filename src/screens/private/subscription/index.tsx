@@ -24,8 +24,8 @@ import {
   SUBSCRIPTION_TRIAL_TRIES_PER_DAY,
   getProductIdFromIapProduct,
 } from '../../../constants/subscription';
-import config from '../../../common/config';
 import { Theme } from '../../../common/theme';
+import { isRevenueCatGoogleConfigured } from '../../../services/revenueCatAndroid';
 import { showErrMsg, showSuccessMsg } from '../../../utils/flashMessage';
 import { subscriptionService } from '../../../services/subscriptionService';
 import { store, useAppSelector } from '../../../features/store';
@@ -416,17 +416,31 @@ const Subscription = () => {
       }
     }
     if (!canPurchaseFromStore) {
-      const rcKey = String(config.revenuecat_google_api_key || '').trim();
-      const rcNotConfigured =
-        Platform.OS === 'android' &&
-        (!rcKey || rcKey.startsWith('REPLACE_') || rcKey === 'goog_YOUR_KEY');
-      showErrMsg(
+      const billingUnavailableMsg =
         Platform.OS === 'android'
-          ? rcNotConfigured
-            ? 'Google Play billing is not configured yet. Add your RevenueCat Google API key (goog_…) in the app config, then restart.'
-            : 'This plan is not available from Google Play yet. Pull down to refresh or try again in a moment.'
-          : 'This plan is not available from the App Store yet. Pull down to refresh or try again in a moment.',
-      );
+          ? 'Google Play billing is temporarily unavailable. Please try again in a moment.'
+          : 'This plan is not available from the App Store yet. Pull down to refresh or try again in a moment.';
+      if (Platform.OS === 'android') {
+        Alert.alert('Billing unavailable', billingUnavailableMsg, [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Retry',
+            onPress: () => {
+              void (async () => {
+                try {
+                  await subscriptionService.initialize();
+                  await refreshAll();
+                } catch {
+                  // ignore — next tap will surface again
+                }
+                void handlePurchase(productId);
+              })();
+            },
+          },
+        ]);
+      } else {
+        showErrMsg(billingUnavailableMsg);
+      }
       return;
     }
 
@@ -469,14 +483,37 @@ const Subscription = () => {
       const errorMsg = error?.message || 'Failed to purchase subscription';
       setIsPurchasing(false);
       setSelectedPlan(null);
+      const cancelled =
+        errorMsg.includes('cancelled') || errorMsg.includes('canceled');
+      if (cancelled) {
+        return;
+      }
+      const billingIssue =
+        Platform.OS === 'android' &&
+        (/temporarily unavailable|not ready|not configured|billing/i.test(
+          errorMsg,
+        ) ||
+          errorMsg.includes('Unable to start purchase') ||
+          errorMsg.includes('Missing purchase request configuration'));
+      if (billingIssue) {
+        Alert.alert(
+          'Billing unavailable',
+          'Google Play billing is temporarily unavailable. Please try again in a moment.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Retry',
+              onPress: () => {
+                void handlePurchase(productId);
+              },
+            },
+          ],
+        );
+        return;
+      }
       if (
-        !errorMsg.includes('cancelled') &&
-        !errorMsg.includes('canceled') &&
         !errorMsg.includes('not available') &&
-        !errorMsg.includes('not configured') &&
-        !errorMsg.includes('not found') &&
-        !errorMsg.includes('Missing purchase request configuration') &&
-        !errorMsg.includes('Unable to start purchase')
+        !errorMsg.includes('not found')
       ) {
         showErrMsg(errorMsg);
       }
@@ -486,6 +523,13 @@ const Subscription = () => {
   const handleRestore = async () => {
     try {
       setIsPurchasing(true);
+      if (Platform.OS === 'android' && !isInitialized) {
+        try {
+          await subscriptionService.initialize();
+        } catch {
+          // Fall through — restore will surface a clear error
+        }
+      }
       await restorePurchases();
       const active = store.getState().subscription?.subscription?.isActive;
       if (active) {
@@ -495,7 +539,31 @@ const Subscription = () => {
       }
     } catch (error: any) {
       console.error('Restore error:', error);
-      showErrMsg(error.message || 'Failed to restore purchases');
+      const errorMsg =
+        error?.message ||
+        'Google Play billing is temporarily unavailable. Please try again in a moment.';
+      if (
+        Platform.OS === 'android' &&
+        /temporarily unavailable|not ready|not configured|billing/i.test(
+          errorMsg,
+        )
+      ) {
+        Alert.alert(
+          'Billing unavailable',
+          'Google Play billing is temporarily unavailable. Please try again in a moment.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Retry',
+              onPress: () => {
+                void handleRestore();
+              },
+            },
+          ],
+        );
+      } else {
+        showErrMsg(errorMsg);
+      }
     } finally {
       setIsPurchasing(false);
     }
@@ -992,7 +1060,9 @@ const Subscription = () => {
               </AppText>
               <AppText size={13} color={colors.text} style={{ lineHeight: 20 }}>
                 {Platform.OS === 'android'
-                  ? 'Google Play / RevenueCat has not returned product prices yet. Plan options below still show — prices may come from the server or defaults. Pull down to refresh.'
+                  ? isRevenueCatGoogleConfigured()
+                    ? 'Google Play has not returned product prices yet. Plan options below still show — prices may come from the server or defaults. Pull down to refresh.'
+                    : 'Google Play billing is temporarily unavailable. You can still browse plans below — pull down to refresh or tap Retry when purchasing.'
                   : 'The App Store has not returned product prices yet (common in sandbox or right after install). Plan options below still show — prices may come from the server or defaults until Apple responds. Pull down to refresh.'}
               </AppText>
             </View>

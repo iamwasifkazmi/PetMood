@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   FlatList,
   ImageBackground,
   Linking,
@@ -12,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import AntDesign from 'react-native-vector-icons/AntDesign';
 import images from '../../../assets/images';
 import { Theme } from '../../../common/theme';
@@ -390,17 +392,37 @@ const Community = ({ navigation }: CommunityProps) => {
     }
   };
 
+  // Android Back while comments are open must close the modal only —
+  // without leaving Community mounted with showComments=true (which hides the tab bar).
   useEffect(() => {
-    if (showComments) {
-      store.dispatch(hideTabBar());
-    } else {
-      store.dispatch(showTabBar());
+    if (!showComments) {
+      dispatch(showTabBar());
+      return;
     }
 
+    dispatch(hideTabBar());
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowComments(false);
+      setCreateCommentInlineError('');
+      dispatch(showTabBar());
+      return true;
+    });
+
     return () => {
-      store.dispatch(showTabBar());
+      sub.remove();
+      dispatch(showTabBar());
     };
   }, [showComments, dispatch]);
+
+  // Leaving Community (blur / logout / tab switch) must always restore the tab bar.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setShowComments(false);
+        dispatch(showTabBar());
+      };
+    }, [dispatch]),
+  );
 
   const acceptUgcTerms = async () => {
     try {

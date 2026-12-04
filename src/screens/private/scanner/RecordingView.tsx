@@ -1,5 +1,6 @@
-import { View, Text, Image, TouchableOpacity, ViewStyle } from 'react-native';
+import { View, Image, TouchableOpacity, ViewStyle } from 'react-native';
 import React from 'react';
+import AntDesign from 'react-native-vector-icons/AntDesign';
 import CardView from '../../../components/cards/CardView';
 import icons from '../../../assets/icons/icons';
 import AppText from '../../../components/Text/AppText';
@@ -7,9 +8,10 @@ import { useTheme } from '../../../hooks/useTheme';
 
 interface Props {
   onStartAudioRecording: () => void;
-  onSelectCameraOption: () => void; // 🔹 New unified trigger for camera options
+  onSelectCameraOption: () => void;
   style?: ViewStyle;
 }
+
 const RecordingView = ({
   onStartAudioRecording,
   onSelectCameraOption,
@@ -45,12 +47,9 @@ const RecordingView = ({
       </TouchableOpacity>
       <TouchableOpacity onPress={onSelectCameraOption}>
         <CardView style={{ alignItems: 'center', gap: 5, padding: 32 }}>
-          <Image
-            source={icons.video}
-            style={{ width: 40, height: 40, resizeMode: 'contain' }}
-          />
+          <AntDesign name="camera" size={40} color={colors.primary} />
           <AppText variant="heading" style={{ fontSize: 16 }}>
-            Record Video / Take Picture{' '}
+            Take Photo / Add Photo
           </AppText>
           <AppText
             variant="body"

@@ -567,7 +567,7 @@ class SubscriptionService {
           const ready = await this.initialize(uid);
           if (!ready) {
             throw new Error(
-              'Google Play billing is not ready yet. Pull down to refresh, or try again in a moment.',
+              'Google Play billing is temporarily unavailable. Please try again in a moment.',
             );
           }
         }

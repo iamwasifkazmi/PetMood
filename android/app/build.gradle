@@ -90,8 +90,8 @@ android {
         applicationId "com.aipetmood"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "1.10"
+        versionCode 13
+        versionName "1.12"
         ndk {
             // Play Store requires 64-bit; skip armeabi-v7a to avoid native build issues
             abiFilters "arm64-v8a", "x86_64"

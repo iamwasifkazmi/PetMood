@@ -37,14 +37,20 @@ function assertAndroid() {
   }
 }
 
-function getGoogleApiKey(): string {
+/** True when a real RevenueCat public Google SDK key (`goog_…`) is present. */
+export function isRevenueCatGoogleConfigured(): boolean {
   const key = (config.revenuecat_google_api_key || '').trim();
-  if (!key || key.startsWith('REPLACE_') || key === 'goog_YOUR_KEY') {
-    throw new Error(
-      'RevenueCat Google API key is not configured. Set revenuecat_google_api_key in src/common/config.ts',
-    );
+  return Boolean(key && !key.startsWith('REPLACE_') && key !== 'goog_YOUR_KEY');
+}
+
+export const BILLING_UNAVAILABLE_USER_MSG =
+  'Google Play billing is temporarily unavailable. Please try again in a moment.';
+
+function getGoogleApiKey(): string {
+  if (!isRevenueCatGoogleConfigured()) {
+    throw new Error(BILLING_UNAVAILABLE_USER_MSG);
   }
-  return key;
+  return (config.revenuecat_google_api_key || '').trim();
 }
 
 /** PetMood DB / profile user id used as RevenueCat app_user_id (currently Firebase uid). */
@@ -124,9 +130,10 @@ export function getBoundRevenueCatAppUserId(): string | null {
 
 export function requireBoundRevenueCatUser(): string {
   if (!boundAppUserId) {
-    throw new Error(
-      'Google Play billing is not ready yet. Pull down to refresh, or check that RevenueCat is configured.',
-    );
+    if (!isRevenueCatGoogleConfigured()) {
+      throw new Error(BILLING_UNAVAILABLE_USER_MSG);
+    }
+    throw new Error(BILLING_UNAVAILABLE_USER_MSG);
   }
   return boundAppUserId;
 }

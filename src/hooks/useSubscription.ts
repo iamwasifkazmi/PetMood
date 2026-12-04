@@ -95,16 +95,24 @@ export const useSubscription = () => {
           if (cancelled) {
             return;
           }
+          // Mark ready so plan UI isn't blocked if Play Billing is briefly unavailable
+          setIsInitialized(true);
           if (initialized) {
-            setIsInitialized(true);
-            const availableProducts =
-              await subscriptionService.getAvailableProducts();
-            if (!cancelled) {
-              setProducts(availableProducts);
+            try {
+              const availableProducts =
+                await subscriptionService.getAvailableProducts();
+              if (!cancelled) {
+                setProducts(availableProducts);
+              }
+            } catch (productsErr) {
+              console.error('Failed to load Play products:', productsErr);
             }
           }
         } catch (err) {
           console.error('Failed to initialize Android RevenueCat:', err);
+          if (!cancelled) {
+            setIsInitialized(true);
+          }
         }
       };
 
